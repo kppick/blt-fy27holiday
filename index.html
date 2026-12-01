@@ -1936,7 +1936,13 @@ $$("svg.garland").forEach(svg => {
       if (!e.isIntersecting) return;
       chips.forEach(c => c.setAttribute("aria-current", String(c.getAttribute("href") === "#" + e.target.id)));
       const active = chips.find(c => c.getAttribute("aria-current") === "true");
-      if (active) active.scrollIntoView({ inline: "nearest", block: "nearest" });
+      /* Slide the chip row sideways only. scrollIntoView here would also touch the page scroll and
+         cancel a smooth scroll in progress (e.g. a gift tag jump), stopping it at the wrong section. */
+      if (active) {
+        const row = active.parentElement, rr = row.getBoundingClientRect(), ar = active.getBoundingClientRect();
+        if (ar.left < rr.left) row.scrollLeft += ar.left - rr.left - 8;
+        else if (ar.right > rr.right) row.scrollLeft += ar.right - rr.right + 8;
+      }
     });
   }, { rootMargin: "-45% 0px -50% 0px" });
   sections.forEach(s => s && io.observe(s));
@@ -2317,6 +2323,20 @@ $("#printTimeline").addEventListener("click", () => {
       </span>
     </a>`).join("");
   const tags = $$(".tag", holder);
+  /* Smooth-scroll to a section, then make sure it actually landed there: if the scroll was cut short
+     or the layout shifted on the way (images loading), finish the jump. */
+  function goTo(dest) {
+    if (reduced()) { dest.scrollIntoView(); return; }
+    dest.scrollIntoView({ behavior: "smooth" });
+    const t0 = performance.now(); let last = NaN, still = 0;
+    (function watch() {
+      const top = dest.getBoundingClientRect().top;
+      still = Math.abs(top - last) < 0.5 ? still + 1 : 0; last = top;
+      if (still < 10 && performance.now() - t0 < 4000) { requestAnimationFrame(watch); return; }
+      const pad = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+      if (Math.abs(top - pad) > 4) dest.scrollIntoView();
+    })();
+  }
   const TAG = { start: 0, stagger: 0.15, span: 0.55 };   // last tag: 3 x .15 + .55 = 1, so it finishes at the top third   // start + 4 x stagger + span must stay under 1 so all five tags finish turning
   let forced = false, ticking = false;
   const ease = t => t <= 0 ? 0 : t >= 1 ? 1 : t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -2351,7 +2371,7 @@ $("#printTimeline").addEventListener("click", () => {
     const t = e.target.closest(".tag"); if (!t) return;
     const dest = document.getElementById(t.getAttribute("href").slice(1)); if (!dest) return;
     e.preventDefault();
-    dest.scrollIntoView({ behavior: reduced() ? "auto" : "smooth" });
+    goTo(dest);
     history.replaceState(null, "", t.getAttribute("href"));
   });
   document.addEventListener("scroll", on, { passive: true, capture: true });   // catches page scrolling even inside an embedded viewer
